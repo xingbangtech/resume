@@ -85,6 +85,16 @@ function isAvatarB64() {
   return String(d.avatar || '').startsWith('data:')
 }
 
+// 开发态 vite dev server 在根路径提供 public 下的静态文件，而页面挂在 base(/resume/) 下，
+// 相对路径 ./x.jpg 会被解析成 /resume/x.jpg 从而 404（落到 SPA 兜底返回 HTML）。
+// 开发态改成根路径 /x.jpg，生产构建保持相对路径（部署在 /resume/ 下正确解析）。
+function resolveAvatarSrc(path) {
+  const p = String(path || '')
+  if (!p) return ''
+  if (p.startsWith('data:') || /^https?:/i.test(p)) return p
+  return import.meta.env.DEV ? p.replace(/^\.\//, '/') : p
+}
+
 let relayoutTimer = null
 let isPrinting = false
 
@@ -115,8 +125,8 @@ function renderApp() {
       <div class="avatar-offset">
         <span class="ao-label">调整头像</span>
         <label class="ao-field">X<input type="number" id="offsetX" value="0" step="1" /></label>
-        <label class="ao-field">Y<input type="number" id="offsetY" value="40" step="1" /></label>
-        <label class="ao-field">Z<input type="number" id="offsetZoom" value="178" step="1" min="50" max="200" /></label>
+        <label class="ao-field">Y<input type="number" id="offsetY" value="6" step="1" /></label>
+        <label class="ao-field">Z<input type="number" id="offsetZoom" value="140" step="1" min="50" max="200" /></label>
         <button type="button" id="saveAvatar" class="ao-reset">另存选区</button>
       </div>`
   const name = d.name || ''
@@ -155,7 +165,7 @@ function renderApp() {
       <div class="sheet-inner">
         <aside class="col col-left">
           <div class="avatar" id="avatar">
-            <img src="${d.avatar || ''}" alt="${name}" class="avatar-img" id="avatarImg" draggable="false" onerror="this.style.display='none';document.getElementById('avatarFallback').style.display='flex'" />
+            <img src="${resolveAvatarSrc(d.avatar)}" alt="${name}" class="avatar-img" id="avatarImg" draggable="false" onerror="this.style.display='none';document.getElementById('avatarFallback').style.display='flex'" />
             <div class="avatar-fallback" id="avatarFallback" style="display:none">${name.charAt(
               0
             )}</div>
@@ -229,7 +239,7 @@ try {
 const PAGE_SAFE_GAP = 8
 
 const PAGE_MARGIN_KEY = 'pageMargin'
-const PAGE_MARGIN_DEFAULTS = { top: 14, bottom: 12, left: 12, right: 12 }
+const PAGE_MARGIN_DEFAULTS = { top: 16, bottom: 16, left: 8, right: 10 }
 let pageMargin = { ...PAGE_MARGIN_DEFAULTS }
 try {
   const saved = JSON.parse(localStorage.getItem(PAGE_MARGIN_KEY) || 'null')
