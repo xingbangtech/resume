@@ -1,5 +1,5 @@
 import './resume.css'
-import { resumeData } from './data.js'
+import resumeData from './data.json'
 
 function renderContact(items) {
   return items
@@ -97,6 +97,15 @@ function resolveAvatarSrc(path) {
 
 let relayoutTimer = null
 let isPrinting = false
+let avatarPanelOpen = false
+
+function setAvatarPanel(open) {
+  avatarPanelOpen = !!open
+  const panel = document.querySelector('.avatar-offset')
+  if (!panel) return
+  panel.style.display = open ? '' : 'none'
+  if (open) positionAvatarToolbar()
+}
 
 window.addEventListener('beforeprint', () => {
   isPrinting = true
@@ -107,7 +116,9 @@ window.addEventListener('beforeprint', () => {
 window.addEventListener('afterprint', () => {
   isPrinting = false
   const panel = document.querySelector('.avatar-offset')
-  if (panel) panel.style.display = ''
+  if (!panel) return
+  panel.style.display = avatarPanelOpen ? '' : 'none'
+  if (avatarPanelOpen) positionAvatarToolbar()
 })
 
 window.addEventListener('resize', () => {
@@ -119,10 +130,11 @@ window.addEventListener('resize', () => {
 
 function renderApp() {
   if (!resumeRoot) return
+  avatarPanelOpen = false
   const avatarOffsetToolbar = isAvatarB64()
     ? ''
     : `
-      <div class="avatar-offset">
+      <div class="avatar-offset" style="display:none">
         <span class="ao-label">调整头像</span>
         <label class="ao-field">X<input type="number" id="offsetX" value="0" step="1" /></label>
         <label class="ao-field">Y<input type="number" id="offsetY" value="6" step="1" /></label>
@@ -447,16 +459,7 @@ function splitByLine(node, flow, limitY) {
     parent.insertBefore(head, node)
 
     const prev = head.previousElementSibling
-    const flush = prev && prev.classList.contains('block')
-    if (flush) {
-      prev.style.marginBottom = '0'
-      head.style.marginTop = '0'
-    }
     const bottom = head.getBoundingClientRect().bottom
-    if (flush) {
-      prev.style.marginBottom = ''
-      head.style.marginTop = ''
-    }
     head.remove()
     reset()
     return bottom
@@ -492,11 +495,10 @@ function splitByLine(node, flow, limitY) {
 
   parent.insertBefore(head, node)
 
-  // 同一页内被切断的区块要读起来像续排，而不是新的一节：去掉节与节之间的空隙
-  const prev = head.previousElementSibling
-  if (prev && prev.classList.contains('block')) {
-    prev.style.marginBottom = '0'
-    head.style.marginTop = '0'
+  // 切出来的片段如果只剩空白（量不到内容），就别制造一个空节
+  if (isEmptyShell(head)) {
+    reset()
+    return false
   }
 
   // 最终落地后再量一次：若探测与真实放置不一致、导致顶出页底，则撤回本次切分，
@@ -534,12 +536,12 @@ function placeNode(node, flow, dest, limitY) {
 
   dest.removeChild(node)
   flow.insertBefore(node, flow.firstElementChild)
-  if (splitByItems(node, dest, limitY)) return true
-
+  // 按“整行”尝试切入当前页；splitByLine 要求 node 已在 dest 中，故先放回 dest。
   dest.appendChild(node)
   if (splitByLine(node, flow, limitY)) return true
   dest.removeChild(node)
   flow.insertBefore(node, flow.firstElementChild)
+
   return false
 }
 
@@ -632,6 +634,8 @@ function renderSheets() {
 function positionAvatarToolbar() {
   const panel = document.querySelector('.avatar-offset')
   if (!panel) return
+  // 面板隐藏时量不到尺寸，等显示时再定位
+  if (panel.style.display === 'none' || !panel.offsetWidth) return
   const avatar = document.querySelector('#sheets .avatar')
   const sheet = document.querySelector('#sheets .sheet')
   const page = document.querySelector('.page')
@@ -735,7 +739,7 @@ function setInputs(x, y, zoom) {
 }
 
 function avatarDefaults() {
-  return isAvatarB64() ? { x: 0, y: 0, zoom: 100 } : { x: 0, y: 40, zoom: 178 }
+  return isAvatarB64() ? { x: 0, y: 0, zoom: 100 } : { x: 0, y: 6, zoom: 140 }
 }
 
 function initAvatarOffset() {
@@ -819,6 +823,8 @@ document.addEventListener('click', (e) => {
     return
   }
   if (e.target.id === 'printBtn') {
+    // 点击打印一定关闭调整面板，避免出现在打印结果里
+    setAvatarPanel(false)
     window.print()
     return
   }
@@ -849,6 +855,12 @@ document.addEventListener('input', (e) => {
 })
 
 document.addEventListener('click', async (e) => {
+  // 点击头像切换调整面板；点击面板内部控件不关闭
+  if (e.target.closest('#avatar') && !e.target.closest('.avatar-offset')) {
+    setAvatarPanel(!avatarPanelOpen)
+    return
+  }
+
   const id = e.target.id
   const editor = document.getElementById('dataEditor')
   const msg = document.getElementById('dataMsg')
