@@ -501,6 +501,10 @@ body {
   background: var(--line);
 }
 
+.timeline.timeline-cont::before {
+  content: none;
+}
+
 .tl-item {
   position: relative;
   margin-bottom: 5mm;

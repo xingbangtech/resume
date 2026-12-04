@@ -85,14 +85,16 @@ function isAvatarB64() {
   return String(d.avatar || '').startsWith('data:')
 }
 
-// 开发态 vite dev server 在根路径提供 public 下的静态文件，而页面挂在 base(/resume/) 下，
-// 相对路径 ./x.jpg 会被解析成 /resume/x.jpg 从而 404（落到 SPA 兜底返回 HTML）。
-// 开发态改成根路径 /x.jpg，生产构建保持相对路径（部署在 /resume/ 下正确解析）。
+// 兼容不同 dev server 的 base 配置：
+// - base=/resume/ 的 dev server：public 文件实际在 /resume/1.jpg，根路径 /1.jpg 会 404
+// - 生产构建同样在 /resume/ 下
+// 统一使用 Vite 的 BASE_URL 拼出正确路径
 function resolveAvatarSrc(path) {
   const p = String(path || '')
   if (!p) return ''
   if (p.startsWith('data:') || /^https?:/i.test(p)) return p
-  return import.meta.env.DEV ? p.replace(/^\.\//, '/') : p
+  const clean = p.replace(/^\.\//, '')
+  return (import.meta.env.BASE_URL || '/') + clean
 }
 
 let relayoutTimer = null
@@ -482,6 +484,9 @@ function splitByLine(node, flow, limitY) {
   // 用确定下来的切点真正切一次
   textNodes = collectTextNodes(node)
   const [tn, off] = caretOf(best)
+  // 记录切点是否落在 li / timeline 内部（用于给续接片段去掉 ::before）
+  const cutInsideLi = !!(tn.parentElement && tn.parentElement.closest('li'))
+  const cutInsideTimeline = !!(tn.parentElement && tn.parentElement.closest('.timeline'))
   range.setStart(node, 0)
   range.setEnd(tn, off)
   const head = node.cloneNode(false)
@@ -494,12 +499,6 @@ function splitByLine(node, flow, limitY) {
   }
 
   parent.insertBefore(head, node)
-
-  // 切出来的片段如果只剩空白（量不到内容），就别制造一个空节
-  if (isEmptyShell(head)) {
-    reset()
-    return false
-  }
 
   // 最终落地后再量一次：若探测与真实放置不一致、导致顶出页底，则撤回本次切分，
   // 让该区块整体移到下一页，宁留一点空白也不溢出
@@ -514,6 +513,18 @@ function splitByLine(node, flow, limitY) {
   if (node.tagName === 'LI') {
     head.classList.remove('li-cont')
     node.classList.add('li-cont')
+  } else if (cutInsideLi) {
+    // 切点在 li 内部（外层节点如 .tl-item 被切）：续接部分的首个 li 去掉圆点
+    const firstLi = node.querySelector('li')
+    if (firstLi) {
+      firstLi.classList.remove('li-cont')
+      firstLi.classList.add('li-cont')
+    }
+  }
+  // 被切断的 timeline：续接部分（移到下一页重排的 node）不再从头画竖线
+  if ((node.classList && node.classList.contains('timeline')) || cutInsideTimeline) {
+    head.classList.remove('timeline-cont')
+    node.classList.add('timeline-cont')
   }
 
   // 余下部分必须回到源栏排队（下一轮 paginateColumn 继续处理），
